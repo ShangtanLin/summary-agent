@@ -18,8 +18,10 @@ from core.agent.state import AgentState
 # ========== 1. 消息修剪器 ==========
 # 防止历史记录过长，只保留最近 10 条消息
 # 使用 len 函数计数，不依赖模型的 token 计算（qwen 不支持）
+MAX_MESSAGES = 10  # 消息数量上限
+
 trimmer = trim_messages(
-    max_tokens=10,  # 这里改成消息数量上限
+    max_tokens=MAX_MESSAGES,  # 注：参数名是库函数定义的，实际限制的是消息数量
     strategy="last",
     token_counter=len,  # 用 len 函数计算消息数量
     include_system=True,
@@ -79,12 +81,24 @@ async def intent_node(state: AgentState):
     # B. 关键词匹配失败，调用 LLM
     if intent is None:
         print("--- 🤖 关键词未命中，调用 LLM ---")
+
+        # 过滤掉进度信号，只保留有效对话内容
+        filtered_messages = []
+        for msg in state.get("messages", []):
+            content = msg.content if hasattr(msg, "content") else str(msg)
+            # 跳过进度信号类消息
+            if content.startswith(("RUNNING_", "COMPLETED_", "ERROR_", "[PLAN]:", "[THREAD_ID]:", "[CONFIRM_MSG]:")):
+                continue
+            filtered_messages.append(msg)
+
+        # 使用 trimmer 限制为最近10条消息
+        trimmed_messages = trimmer.invoke(filtered_messages)
+
         prompt = ChatPromptTemplate.from_messages([
             ("system", INTENT_SYSTEM_PROMPT),
             ("placeholder", "{messages}")
         ])
 
-        trimmed_messages = trimmer.invoke(state["messages"])
         chain = prompt | model | StrOutputParser()
 
         try:

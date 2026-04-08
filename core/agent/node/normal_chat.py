@@ -10,6 +10,7 @@ from langgraph.types import Command
 from langgraph.graph import END
 from core.agent.model import model
 from core.agent.state import AgentState
+from core.agent.node.intent import trimmer  # 复用 intent 的 trimmer（最近10条消息）
 import config.cancel_config as cancel_config
 
 
@@ -58,9 +59,8 @@ async def normal_chat_node(state: AgentState):
             continue
         filtered_messages.append(msg)
 
-    # 获取用户最后一条有效消息
-    user_message = filtered_messages[-1].content if filtered_messages else ""
-    print(f"--- 用户输入: {user_message} ---")
+    # 使用 trimmer 限制为最近10条消息
+    trimmed_messages = trimmer.invoke(filtered_messages)
 
     # 构建处理链（只用 prompt + model，不用 StrOutputParser，方便收集流式 chunk）
     prompt = ChatPromptTemplate.from_messages([
@@ -72,7 +72,7 @@ async def normal_chat_node(state: AgentState):
     response_chunks = []
     try:
         # 构造输入
-        prompt_messages = prompt.format_messages(messages=filtered_messages)
+        prompt_messages = prompt.format_messages(messages=trimmed_messages)
 
         async for chunk in model.astream(prompt_messages, {"tags": ["normal_chat"]}):
             # 收集每个 chunk 的内容

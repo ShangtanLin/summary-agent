@@ -34,13 +34,16 @@ async def planner_node(state: AgentState):
     # 进度信号：节点开始
     progress_messages = [AIMessage(content="RUNNING_NODE:planner:正在规划任务...")]
 
+    # 只取用户当前消息，不传入历史上下文
+    user_message = state["messages"][-1].content if state.get("messages") else ""
+
     prompt = ChatPromptTemplate.from_messages([
         ("system", PLANNER_SYSTEM_PROMPT),
-        ("placeholder", "{messages}")
+        ("human", "{user_message}")
     ])
 
     chain = prompt | model
-    response = await chain.ainvoke({"messages": state["messages"]}, {"tags": ["planner"]})
+    response = await chain.ainvoke({"user_message": user_message}, {"tags": ["planner"]})
     content = response.content.strip()
 
     # --- 1. 强化 JSON 提取逻辑 ---
